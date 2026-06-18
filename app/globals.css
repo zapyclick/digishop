@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  background: #f7f4f0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(circle at top left, rgba(168, 111, 85, 0.14), transparent 34rem),
+    linear-gradient(180deg, #fffaf5 0%, #f7f4f0 45%, #ffffff 100%);
+  color: #171412;
+}
+
+a,
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 3px solid rgba(127, 53, 72, 0.7);
+  outline-offset: 4px;
+}
+
+::selection {
+  background: rgba(127, 53, 72, 0.18);
+}
