@@ -51,7 +51,7 @@ export const products: Product[] = [
     name: "Camisa de linho",
     category: "Promoções",
     image:
-      "https://images.unsplash.com/photo-1603217192634-61068e4d4bf5?auto=format&fit=crop&w=900&q=85",
+      "https://placehold.co/600x750/f2a7c3/333?text=Camisa+Linho",
     description: "Camisa fresca e elegante, ideal para o dia a dia com acabamento refinado.",
     price: "R$ 119,90",
   },
