@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/appwrite/server";
-import { Query } from "node-appwrite";
 
 const databaseId = process.env.APPWRITE_DATABASE_ID!;
 const collectionId = process.env.APPWRITE_POSTS_COLLECTION_ID!;
@@ -8,9 +7,7 @@ const collectionId = process.env.APPWRITE_POSTS_COLLECTION_ID!;
 export async function GET() {
   try {
     const { databases } = createAdminClient();
-    const documents = await databases.listDocuments(databaseId, collectionId, [
-      Query.orderDesc("$createdAt"),
-    ]);
+    const documents = await databases.listDocuments(databaseId, collectionId);
 
     const posts = documents.documents.map((doc) => ({
       id: doc.$id,

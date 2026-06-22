@@ -15,6 +15,7 @@ import {
   Send,
   Sparkles,
   Store,
+  Trash2,
   Upload,
   X,
 } from "lucide-react";
@@ -28,6 +29,17 @@ type DraftPost = {
   price: string;
   promoPrice: string;
   category: string;
+};
+
+type PublishedPost = {
+  id: string;
+  title: string;
+  caption: string;
+  category: string;
+  image_url: string;
+  price: string | null;
+  promo_price: string | null;
+  created_at: string;
 };
 
 type SharedDraft = {
@@ -69,6 +81,8 @@ export function AdminPublisher() {
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [posts, setPosts] = useState<PublishedPost[]>([]);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const canPublish = Boolean(user && selectedFile && draft.caption.trim() && !isSaving);
@@ -78,10 +92,27 @@ export function AdminPublisher() {
     return firstLine || "Nova peca da vitrine";
   }, [draft.caption]);
 
+  async function loadPosts() {
+    try {
+      const response = await fetch("/api/public-posts", { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) {
+        setErrorMessage(payload.error || "Erro ao carregar posts.");
+        return;
+      }
+      if (payload.posts) setPosts(payload.posts);
+    } catch {
+      setErrorMessage("Erro de rede ao carregar posts.");
+    }
+  }
+
   useEffect(() => {
     getAccount()
       .get()
-      .then((currentUser) => setUser(currentUser))
+      .then((currentUser) => {
+        setUser(currentUser);
+        loadPosts();
+      })
       .catch(() => setUser(null));
   }, []);
 
@@ -144,6 +175,7 @@ export function AdminPublisher() {
       await getAccount().createEmailPasswordSession(email, password);
       const currentUser = await getAccount().get();
       setUser(currentUser);
+      loadPosts();
       setStatusMessage("Login realizado. Agora voce pode publicar.");
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : "Erro ao fazer login.");
@@ -153,7 +185,42 @@ export function AdminPublisher() {
   async function handleLogout() {
     await getAccount().deleteSession("current");
     setUser(null);
+    setPosts([]);
     setStatusMessage("Voce saiu do painel.");
+  }
+
+  async function handleDelete(postId: string) {
+    if (!confirm("Tem certeza que deseja excluir esta publicacao?")) return;
+
+    setDeletingId(postId);
+    setErrorMessage("");
+
+    let jwt: string;
+
+    try {
+      const jwtResult = await getAccount().createJWT();
+      jwt = jwtResult.jwt;
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Erro de autenticacao.");
+      setDeletingId(null);
+      return;
+    }
+
+    const response = await fetch(`/api/posts?id=${postId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${jwt}` },
+    });
+
+    if (!response.ok) {
+      const payload = await response.json();
+      setErrorMessage(payload.error || "Erro ao deletar.");
+      setDeletingId(null);
+      return;
+    }
+
+    setPosts((current) => current.filter((p) => p.id !== postId));
+    setDeletingId(null);
+    setStatusMessage("Publicacao excluida.");
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -209,6 +276,7 @@ export function AdminPublisher() {
     );
     setStatusMessage("Publicado na vitrine e salvo no Appwrite.");
     setIsSaving(false);
+    loadPosts();
   }
 
   return (
@@ -222,220 +290,254 @@ export function AdminPublisher() {
         </div>
 
         <div className="grid gap-8 lg:grid-cols-[390px_1fr] lg:items-start">
-          <motion.section
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
-            className="mx-auto w-full max-w-[390px] rounded-[2.25rem] border border-white/10 bg-[#252421] p-3 shadow-soft"
-            aria-label="Painel de publicacao"
-          >
-            <div className="rounded-[1.8rem] bg-white shadow-lift">
-              <header className="flex items-center justify-between border-b border-black/10 px-5 py-4">
-                <a
-                  href="/"
-                  className="text-xs font-bold text-ink/70 transition hover:text-rosewood"
-                >
-                  Vitrine
-                </a>
-                <span className="border-b-2 border-rosewood pb-1 text-xs font-bold text-ink">
-                  Compartilhar foto
-                </span>
-                {user ? (
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-rosewood"
+          <div className="flex flex-col gap-6">
+            <motion.section
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45 }}
+              className="w-full max-w-[390px] rounded-[2.25rem] border border-white/10 bg-[#252421] p-3 shadow-soft"
+              aria-label="Painel de publicacao"
+            >
+              <div className="rounded-[1.8rem] bg-white shadow-lift">
+                <header className="flex items-center justify-between border-b border-black/10 px-5 py-4">
+                  <a
+                    href="/"
+                    className="text-xs font-bold text-ink/70 transition hover:text-rosewood"
                   >
-                    <LogOut aria-hidden="true" size={14} />
-                    Sair
-                  </button>
-                ) : (
-                  <span className="text-xs font-bold text-rosewood">Login</span>
-                )}
-              </header>
-
-              {!user ? (
-                <form onSubmit={handleLogin} className="space-y-4 px-5 py-5">
-                  <div>
-                    <h1 className="text-lg font-bold text-ink">Entrar no painel</h1>
-                    <p className="mt-1 text-xs font-medium text-ink/50">
-                      Use o email e senha criados no Appwrite Auth.
-                    </p>
-                  </div>
-                  <label className="block">
-                    <span className="text-xs font-bold text-ink/70">Email</span>
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(event) => setEmail(event.target.value)}
-                      className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-white px-3 text-sm text-ink shadow-sm focus:border-rosewood focus:outline-none"
-                      autoComplete="email"
-                      required
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-xs font-bold text-ink/70">Senha</span>
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                      className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-white px-3 text-sm text-ink shadow-sm focus:border-rosewood focus:outline-none"
-                      autoComplete="current-password"
-                      required
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-bold text-white shadow-lift transition hover:bg-rosewood"
-                  >
-                    <LogIn aria-hidden="true" size={17} />
-                    Entrar
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
-                  <div>
-                    <h1 className="text-lg font-bold text-ink">Publicar na vitrine</h1>
-                    <p className="mt-1 text-xs font-medium text-ink/50">Moda Bella Bairro</p>
-                  </div>
-
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleInputChange}
-                    className="sr-only"
-                    aria-label="Selecionar foto da peca"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={() => setIsDragging(false)}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      setIsDragging(false);
-                      handleFile(event.dataTransfer.files[0]);
-                    }}
-                    className={`group relative grid min-h-[250px] w-full place-items-center overflow-hidden rounded-xl border transition ${
-                      isDragging
-                        ? "border-rosewood bg-rosewood/10"
-                        : "border-transparent bg-[#f2a7c3]"
-                    }`}
-                    aria-label="Compartilhar foto da galeria"
-                  >
-                    {draft.image ? (
-                      <>
-                        <img
-                          src={draft.image}
-                          alt="Preview da foto selecionada"
-                          className="absolute inset-0 h-full w-full object-cover"
-                        />
-                        <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-ink/75 px-3 py-1 text-[11px] font-bold text-white backdrop-blur">
-                          <Camera aria-hidden="true" size={13} />
-                          Trocar foto
-                        </span>
-                      </>
-                    ) : (
-                      <div className="text-center text-rosewood">
-                        <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-white/60 text-rosewood shadow-sm">
-                          <ImagePlus aria-hidden="true" size={30} />
-                        </span>
-                        <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-ink/80 px-3 py-1 text-xs font-bold text-white">
-                          <Upload aria-hidden="true" size={13} />
-                          Compartilhar da galeria
-                        </span>
-                      </div>
-                    )}
-                  </button>
-
-                  <label className="block">
-                    <span className="text-xs font-bold text-ink/70">Legenda</span>
-                    <textarea
-                      value={draft.caption}
-                      onChange={(event) => updateDraft("caption", event.target.value)}
-                      placeholder="Ex: Vestido floral novo, disponivel em P, M e G..."
-                      rows={3}
-                      className="mt-1 min-h-20 w-full resize-none rounded-lg border border-black/10 bg-white px-3 py-2 text-sm text-ink shadow-sm transition placeholder:text-ink/35 focus:border-rosewood focus:outline-none"
-                    />
-                  </label>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block">
-                      <span className="text-xs font-bold text-ink/70">Preco</span>
-                      <input
-                        value={draft.price}
-                        onChange={(event) => updateDraft("price", event.target.value)}
-                        placeholder="R$ 189,00"
-                        inputMode="decimal"
-                        className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-[#2d2d2b] px-3 text-sm font-semibold text-white shadow-sm placeholder:text-white/35 focus:border-rosewood focus:outline-none"
-                      />
-                    </label>
-                    <label className="block">
-                      <span className="text-xs font-bold text-ink/70">Preco promo</span>
-                      <input
-                        value={draft.promoPrice}
-                        onChange={(event) => updateDraft("promoPrice", event.target.value)}
-                        placeholder="R$ 149,00"
-                        inputMode="decimal"
-                        className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-[#2d2d2b] px-3 text-sm font-semibold text-white shadow-sm placeholder:text-white/35 focus:border-rosewood focus:outline-none"
-                      />
-                    </label>
-                  </div>
-
-                  <label className="block">
-                    <span className="text-xs font-bold text-ink/70">Secao / Destaque</span>
-                    <select
-                      value={draft.category}
-                      onChange={(event) => updateDraft("category", event.target.value)}
-                      className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-[#2d2d2b] px-3 text-sm font-bold text-white shadow-sm focus:border-rosewood focus:outline-none"
-                      aria-label="Selecionar secao da vitrine"
+                    Vitrine
+                  </a>
+                  <span className="border-b-2 border-rosewood pb-1 text-xs font-bold text-ink">
+                    Compartilhar foto
+                  </span>
+                  {user ? (
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-rosewood"
                     >
-                      {categories.map((category) => (
-                        <option key={category} value={category}>
-                          {category}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      <LogOut aria-hidden="true" size={14} />
+                      Sair
+                    </button>
+                  ) : (
+                    <span className="text-xs font-bold text-rosewood">Login</span>
+                  )}
+                </header>
 
-                  <button
-                    type="submit"
-                    disabled={!canPublish}
-                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-bold text-white shadow-lift transition hover:bg-rosewood disabled:cursor-not-allowed disabled:bg-ink/35"
-                  >
-                    <Send aria-hidden="true" size={17} />
-                    {isSaving ? "Publicando..." : "Publicar"}
-                  </button>
-
-                  {publishedAt ? (
-                    <div
-                      role="status"
-                      className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700"
-                    >
-                      <CheckCircle2 aria-hidden="true" size={17} />
-                      Publicado as {publishedAt}
+                {!user ? (
+                  <form onSubmit={handleLogin} className="space-y-4 px-5 py-5">
+                    <div>
+                      <h1 className="text-lg font-bold text-ink">Entrar no painel</h1>
+                      <p className="mt-1 text-xs font-medium text-ink/50">
+                        Use o email e senha criados no Appwrite Auth.
+                      </p>
                     </div>
-                  ) : null}
-                </form>
-              )}
+                    <label className="block">
+                      <span className="text-xs font-bold text-ink/70">Email</span>
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-white px-3 text-sm text-ink shadow-sm focus:border-rosewood focus:outline-none"
+                        autoComplete="email"
+                        required
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs font-bold text-ink/70">Senha</span>
+                      <input
+                        type="password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-white px-3 text-sm text-ink shadow-sm focus:border-rosewood focus:outline-none"
+                        autoComplete="current-password"
+                        required
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-bold text-white shadow-lift transition hover:bg-rosewood"
+                    >
+                      <LogIn aria-hidden="true" size={17} />
+                      Entrar
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleSubmit} className="space-y-4 px-5 py-5">
+                    <div>
+                      <h1 className="text-lg font-bold text-ink">Publicar na vitrine</h1>
+                      <p className="mt-1 text-xs font-medium text-ink/50">Moda Bella Bairro</p>
+                    </div>
 
-              {statusMessage ? (
-                <div className="mx-5 mb-5 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700">
-                  {statusMessage}
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleInputChange}
+                      className="sr-only"
+                      aria-label="Selecionar foto da peca"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                        setIsDragging(true);
+                      }}
+                      onDragLeave={() => setIsDragging(false)}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        setIsDragging(false);
+                        handleFile(event.dataTransfer.files[0]);
+                      }}
+                      className={`group relative grid min-h-[250px] w-full place-items-center overflow-hidden rounded-xl border transition ${
+                        isDragging
+                          ? "border-rosewood bg-rosewood/10"
+                          : "border-transparent bg-[#f2a7c3]"
+                      }`}
+                      aria-label="Compartilhar foto da galeria"
+                    >
+                      {draft.image ? (
+                        <>
+                          <img
+                            src={draft.image}
+                            alt="Preview da foto selecionada"
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                          <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-ink/75 px-3 py-1 text-[11px] font-bold text-white backdrop-blur">
+                            <Camera aria-hidden="true" size={13} />
+                            Trocar foto
+                          </span>
+                        </>
+                      ) : (
+                        <div className="text-center text-rosewood">
+                          <span className="mx-auto grid size-16 place-items-center rounded-2xl bg-white/60 text-rosewood shadow-sm">
+                            <ImagePlus aria-hidden="true" size={30} />
+                          </span>
+                          <span className="mt-4 inline-flex items-center gap-2 rounded-full bg-ink/80 px-3 py-1 text-xs font-bold text-white">
+                            <Upload aria-hidden="true" size={13} />
+                            Compartilhar da galeria
+                          </span>
+                        </div>
+                      )}
+                    </button>
+
+                    <label className="block">
+                      <span className="text-xs font-bold text-ink/70">Legenda</span>
+                      <textarea
+                        value={draft.caption}
+                        onChange={(event) => updateDraft("caption", event.target.value)}
+                        placeholder="Ex: Vestido floral novo, disponivel em P, M e G..."
+                        rows={3}
+                        className="mt-1 min-h-20 w-full resize-none rounded-lg border border-black/10 bg-white px-3 py-2 text-sm text-ink shadow-sm transition placeholder:text-ink/35 focus:border-rosewood focus:outline-none"
+                      />
+                    </label>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="block">
+                        <span className="text-xs font-bold text-ink/70">Preco</span>
+                        <input
+                          value={draft.price}
+                          onChange={(event) => updateDraft("price", event.target.value)}
+                          placeholder="R$ 189,00"
+                          inputMode="decimal"
+                          className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-[#2d2d2b] px-3 text-sm font-semibold text-white shadow-sm placeholder:text-white/35 focus:border-rosewood focus:outline-none"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-xs font-bold text-ink/70">Preco promo</span>
+                        <input
+                          value={draft.promoPrice}
+                          onChange={(event) => updateDraft("promoPrice", event.target.value)}
+                          placeholder="R$ 149,00"
+                          inputMode="decimal"
+                          className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-[#2d2d2b] px-3 text-sm font-semibold text-white shadow-sm placeholder:text-white/35 focus:border-rosewood focus:outline-none"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block">
+                      <span className="text-xs font-bold text-ink/70">Secao / Destaque</span>
+                      <select
+                        value={draft.category}
+                        onChange={(event) => updateDraft("category", event.target.value)}
+                        className="mt-1 min-h-11 w-full rounded-lg border border-black/10 bg-[#2d2d2b] px-3 text-sm font-bold text-white shadow-sm focus:border-rosewood focus:outline-none"
+                        aria-label="Selecionar secao da vitrine"
+                      >
+                        {categories.map((category) => (
+                          <option key={category} value={category}>
+                            {category}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <button
+                      type="submit"
+                      disabled={!canPublish}
+                      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-bold text-white shadow-lift transition hover:bg-rosewood disabled:cursor-not-allowed disabled:bg-ink/35"
+                    >
+                      <Send aria-hidden="true" size={17} />
+                      {isSaving ? "Publicando..." : "Publicar"}
+                    </button>
+
+                    {publishedAt ? (
+                      <div
+                        role="status"
+                        className="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700"
+                      >
+                        <CheckCircle2 aria-hidden="true" size={17} />
+                        Publicado as {publishedAt}
+                      </div>
+                    ) : null}
+                  </form>
+                )}
+
+                {statusMessage ? (
+                  <div className="mx-5 mb-5 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700">
+                    {statusMessage}
+                  </div>
+                ) : null}
+                {errorMessage ? (
+                  <div className="mx-5 mb-5 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
+                    {errorMessage}
+                  </div>
+                ) : null}
+              </div>
+            </motion.section>
+
+            {user && posts.length > 0 ? (
+              <section className="w-full max-w-[390px] space-y-3">
+                <h2 className="text-sm font-bold text-white/70">Publicacoes recentes</h2>
+                <div className="grid gap-3">
+                  {posts.map((post) => (
+                    <div
+                      key={post.id}
+                      className="flex items-center gap-3 rounded-xl border border-white/10 bg-[#252421] p-3"
+                    >
+                      <img
+                        src={post.image_url}
+                        alt={post.title}
+                        className="h-14 w-14 shrink-0 rounded-lg object-cover"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-white">{post.title}</p>
+                        <p className="truncate text-xs text-white/50">{post.category}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(post.id)}
+                        disabled={deletingId === post.id}
+                        className="grid size-9 shrink-0 place-items-center rounded-lg bg-red-500/20 text-red-400 transition hover:bg-red-500/40 disabled:opacity-50"
+                      >
+                        <Trash2 aria-hidden="true" size={16} />
+                      </button>
+                    </div>
+                  ))}
                 </div>
-              ) : null}
-              {errorMessage ? (
-                <div className="mx-5 mb-5 rounded-lg bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
-                  {errorMessage}
-                </div>
-              ) : null}
-            </div>
-          </motion.section>
+              </section>
+            ) : null}
+          </div>
 
           <section className="grid gap-5 lg:grid-cols-[1fr_260px]">
             <article className="rounded-[2rem] bg-white p-5 shadow-soft ring-1 ring-black/5 sm:p-6">

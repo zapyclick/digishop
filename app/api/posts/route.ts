@@ -80,3 +80,48 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export async function DELETE(request: Request) {
+  try {
+    const authHeader = request.headers.get("authorization");
+    const jwt = authHeader?.replace("Bearer ", "");
+
+    if (!jwt) {
+      return NextResponse.json({ error: "Login obrigatorio." }, { status: 401 });
+    }
+
+    const { account } = createSessionClient(jwt);
+    try {
+      await account.get();
+    } catch {
+      return NextResponse.json({ error: "Sessao invalida ou expirada." }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const documentId = searchParams.get("id");
+
+    if (!documentId) {
+      return NextResponse.json({ error: "ID da publicacao nao informado." }, { status: 400 });
+    }
+
+    const { databases, storage } = createAdminClient();
+
+    const document = await databases.getDocument(databaseId, collectionId, documentId);
+    const storageFileId = document.storage_path;
+
+    if (storageFileId) {
+      try {
+        await storage.deleteFile(bucketId, storageFileId);
+      } catch {
+        // arquivo já pode ter sido removido, ignora
+      }
+    }
+
+    await databases.deleteDocument(databaseId, collectionId, documentId);
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Erro ao deletar publicacao.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
