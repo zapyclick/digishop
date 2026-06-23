@@ -29,11 +29,20 @@ type PublicPost = {
 };
 
 function formatPrice(price?: string | null) {
-  if (!price) {
-    return undefined;
-  }
-
+  if (!price) return undefined;
   return price.trim().startsWith("R$") ? price : `R$ ${price}`;
+}
+
+// Detecta o slug do subdomínio no browser
+function getSlugFromBrowser(): string | null {
+  if (typeof window === "undefined") return null;
+  const host = window.location.hostname;
+  const parts = host.split(".");
+  if (parts.length > 2) {
+    const sub = parts[0];
+    if (sub !== "www" && sub !== "admin") return sub;
+  }
+  return null;
 }
 
 export default function Home() {
@@ -44,12 +53,15 @@ export default function Home() {
   useEffect(() => {
     let mounted = true;
 
-    fetch("/api/public-posts", { cache: "no-store" })
+    const slug = getSlugFromBrowser();
+    const url = slug
+      ? `/api/public-posts?slug=${slug}`
+      : "/api/public-posts";
+
+    fetch(url, { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((payload: { posts?: PublicPost[] } | null) => {
-        if (!mounted || !payload?.posts?.length) {
-          return;
-        }
+        if (!mounted || !payload?.posts?.length) return;
 
         const mapped: Product[] = payload.posts.map((row) => ({
           id: row.id,
@@ -76,7 +88,6 @@ export default function Home() {
         ["Jaqueta jeans clara", "Tricot cropped", "Blazer festa"].includes(product.name)
       );
     }
-
     return list.filter((product) => product.category === activeCategory);
   }, [activeCategory, productsState]);
 
